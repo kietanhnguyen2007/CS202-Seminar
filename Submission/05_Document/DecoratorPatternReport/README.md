@@ -1,6 +1,6 @@
 # Decorator Pattern Report
 
-Group 55, Lab 7, CS202.
+Group 55, CS202.
 
 ## Members
 

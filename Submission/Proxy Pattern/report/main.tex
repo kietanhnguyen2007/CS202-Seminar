@@ -1,0 +1,44 @@
+\documentclass[12pt]{article}
+\usepackage{hcmus-report-template}
+\graphicspath{{img/}}
+\newcommand{\coursename}{Software Design Patterns - CS202}
+\newcommand{\reportname}{Seminar Report}
+\newcommand{\reporttitle}{The Proxy Design Pattern}
+\newcommand{\groupname}{Group 55 - Lab 7}
+\hypersetup{
+  pdftitle={The Proxy Design Pattern},
+  pdfauthor={Nguyen Anh Kiet and Nguyen Trong Tien},
+  pdfsubject={CS202 Seminar Report},
+  pdfkeywords={Proxy, design pattern, C++, software engineering}
+}
+\begin{document}
+\pagenumbering{gobble}
+\input{content/title}
+\clearpage
+\pagenumbering{roman}
+\setcounter{page}{1}
+\section*{Group Information}
+\addcontentsline{toc}{section}{Group Information}
+\begin{table}[H]
+\centering
+\caption{Group 55 members}
+\begin{tabularx}{\textwidth}{>{\bfseries}P{3.2cm}Y}
+\toprule
+Student ID & Full name \\
+\midrule
+25125074 & Nguyễn Anh Kiệt \\
+25125037 & Nguyễn Trọng Tiến \\
+\bottomrule
+\end{tabularx}
+\end{table}
+\tableofcontents
+\clearpage
+\pagenumbering{arabic}
+\setcounter{page}{1}
+\input{content/proxy}
+\clearpage
+\bibliographystyle{plainnat}
+\bibliography{references}
+\appendix
+\input{content/appendix}
+\end{document}

@@ -1,0 +1,67 @@
+\ProvidesPackage{hcmus-report-template}
+\RequirePackage{fontspec}
+\RequirePackage[english]{babel}
+\RequirePackage{geometry}
+\RequirePackage{graphicx}
+\RequirePackage{fancyhdr}
+\RequirePackage{xcolor}
+\RequirePackage{hyperref}
+\RequirePackage{microtype}
+\RequirePackage{setspace}
+\RequirePackage{titlesec}
+\RequirePackage{enumitem}
+\RequirePackage{booktabs}
+\RequirePackage{tabularx}
+\RequirePackage{longtable}
+\RequirePackage{array}
+\RequirePackage{multirow}
+\RequirePackage{amsmath}
+\RequirePackage{amssymb}
+\RequirePackage{listings}
+\RequirePackage{tikz}
+\RequirePackage{float}
+\RequirePackage{caption}
+\RequirePackage{natbib}
+\RequirePackage{tcolorbox}
+\tcbuselibrary{skins}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\geometry{a4paper,top=2.5cm,bottom=2.6cm,left=2.5cm,right=2.5cm,headheight=32pt,headsep=18pt,footskip=28pt}
+\setmainfont{Times New Roman}
+\setsansfont{Arial}
+\setmonofont{Consolas}
+\definecolor{HCMUSNavy}{HTML}{003B70}
+\definecolor{HCMUSBlue}{HTML}{0077B6}
+\definecolor{HCMUSLight}{HTML}{EAF4FB}
+\definecolor{HCMUSGold}{HTML}{F4B942}
+\definecolor{Ink}{HTML}{202A33}
+\definecolor{Muted}{HTML}{5C6975}
+\definecolor{CodeBackground}{HTML}{F4F6F8}
+\definecolor{CodeRule}{HTML}{D7DEE5}
+\hypersetup{colorlinks=true,linkcolor=HCMUSNavy,citecolor=HCMUSBlue,urlcolor=HCMUSBlue,pdfborder={0 0 0}}
+\setstretch{1.28}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.55em}
+\setlength{\emergencystretch}{2em}
+\setlist{itemsep=0.28em,topsep=0.4em,leftmargin=1.7em}
+\titleformat{\section}{\sffamily\Large\bfseries\color{HCMUSNavy}}{\thesection}{0.7em}{}
+\titleformat{\subsection}{\sffamily\large\bfseries\color{HCMUSBlue}}{\thesubsection}{0.65em}{}
+\titleformat{\subsubsection}{\sffamily\normalsize\bfseries\color{Ink}}{\thesubsubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{2.0em}{0.75em}
+\titlespacing*{\subsection}{0pt}{1.4em}{0.45em}
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\sffamily\small\color{HCMUSNavy}Proxy Design Pattern}
+\rhead{\sffamily\small\color{Muted}University of Science - VNUHCM\\CS202}
+\rfoot{\sffamily\small\color{Muted}Page \thepage}
+\renewcommand{\headrulewidth}{0.6pt}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{HCMUSBlue}\leaders\hrule height \headrulewidth\hfill}}
+\renewcommand{\footrulewidth}{0pt}
+\captionsetup{font=small,labelfont={bf,color=HCMUSNavy},textfont={color=Ink}}
+\lstdefinestyle{cppstyle}{language=C++,backgroundcolor=\color{CodeBackground},basicstyle=\ttfamily\scriptsize,keywordstyle=\color{HCMUSNavy}\bfseries,stringstyle=\color{HCMUSBlue},commentstyle=\color{Muted},numbers=left,numberstyle=\tiny\color{Muted},numbersep=8pt,frame=single,rulecolor=\color{CodeRule},breaklines=true,showstringspaces=false,tabsize=4,columns=fullflexible,keepspaces=true,aboveskip=0.8em,belowskip=0.8em}
+\lstset{style=cppstyle}
+\newtcolorbox{keypoint}[1][]{enhanced,colback=HCMUSLight,colframe=HCMUSBlue,boxrule=0.8pt,arc=1.2mm,left=3mm,right=3mm,top=2.5mm,bottom=2.5mm,title=#1,fonttitle=\sffamily\bfseries,coltitle=HCMUSNavy}
+\newtcolorbox{warningbox}[1][]{enhanced,colback=yellow!7,colframe=HCMUSGold!90!black,boxrule=0.8pt,arc=1.2mm,left=3mm,right=3mm,top=2.5mm,bottom=2.5mm,title=#1,fonttitle=\sffamily\bfseries,coltitle=Ink}
+\newcommand{\role}[1]{\textsf{\textbf{#1}}}
+\newcommand{\code}[1]{\texttt{#1}}

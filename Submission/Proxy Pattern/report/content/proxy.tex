@@ -1,0 +1,488 @@
+\begin{abstract}
+The Proxy design pattern is a fundamental structural design pattern that provides a surrogate or placeholder for another object to control access to it. In modern software engineering, managing the lifecycle of resource-intensive objects, enforcing strict security access controls, and hiding the complexity of remote network communications are critical challenges. The Proxy pattern addresses these concerns by introducing a level of indirection. This report explores the Proxy pattern in depth, presenting a real-world case study of a lazy-loading document viewer. Through C++17 implementations, UML diagrams, and architectural analysis, we examine the structural mechanics of Virtual, Remote, and Protection proxies. Furthermore, we evaluate the trade-offs of the pattern against alternative approaches like Decorator, and review empirical evidence regarding its impact on software maintainability and fault proneness.
+\end{abstract}
+
+\section{A Real-World Problem}
+
+\subsection{Scenario: lazy-loading high-resolution images}
+
+A document processing application, similar to Microsoft Word or Adobe Acrobat, must open and display complex documents containing formatted text, vector graphics, and dozens of high-resolution raster images. Reading and decoding a large image from disk (or fetching it over a network) is a slow and memory-intensive operation. If the application naively loads all images into RAM at the exact moment a document is opened, the startup time becomes unacceptable and memory usage spikes drastically. This happens even though the user may only view the first few pages and close the application without ever scrolling down to the heavier content.
+
+The required service can be summarized as follows:
+
+\begin{itemize}
+  \item The document renderer must iterate through and draw components uniformly using a stable operation, \code{draw(context)}.
+  \item Image decoding must be strictly delayed until the image is actually visible on the user's screen (lazy loading).
+  \item The client (the document renderer loop) should not write custom, ad-hoc logic to check if an image is loaded before drawing it. The rendering loop must remain clean and polymorphic.
+  \item The image object must somehow provide its dimensions (width and height) immediately upon document initialization. The layout engine needs this metadata to calculate pagination and scrollbars without loading the full raster pixel data.
+\end{itemize}
+
+This problem highlights the need for a placeholder mechanism. A lightweight object must stand in for the heavy image during the fast document layout phase, and only instantiate the heavy image when rendering is actually required.
+
+\begin{keypoint}[Design objective]
+Provide a surrogate object that controls access to a resource-intensive object, deferring its expensive creation until absolutely necessary, while seamlessly preserving the interface expected by the client.
+\end{keypoint}
+
+\section{A Naive Solution without Proxy}
+
+\subsection{Client-side conditional logic}
+
+The first attempt to solve this usually forces the client to manage the loading state directly. This is a procedural approach disguised in an object-oriented language:
+
+\begin{lstlisting}[caption={Client managing lazy loading manually}]
+class DocumentRenderer {
+public:
+    void render(const std::vector<Image*>& images) {
+        for (auto* img : images) {
+            // Layout logic relies on early dimensions
+            layoutEngine.reserveSpace(img->getWidth(), img->getHeight());
+            
+            if (img->isVisibleOnScreen()) {
+                if (!img->isLoaded()) {
+                    img->loadFullResolutionFromDisk();
+                }
+                img->draw();
+            }
+        }
+    }
+};
+\end{lstlisting}
+
+This version shifts the responsibility of resource management to the client. Every component in the system that wants to interact with an image (e.g., PDF exporter, thumbnail generator, print spooler) must duplicate this conditional loading logic. 
+
+\subsection{Polluting the domain object}
+
+A second attempt moves the lazy-loading logic inside the \code{Image} class itself, attempting to hide the complexity from the client:
+
+\begin{lstlisting}[caption={Image class with embedded lazy loading}]
+class Image {
+public:
+    void draw() {
+        if (!rasterData_) {
+            rasterData_ = loadHeavyData(filePath_);
+        }
+        renderRasterData(rasterData_);
+    }
+    
+    int getWidth() const { return cachedWidth_; }
+    int getHeight() const { return cachedHeight_; }
+    
+private:
+    std::string filePath_;
+    int cachedWidth_;
+    int cachedHeight_;
+    RasterData* rasterData_ = nullptr;
+};
+\end{lstlisting}
+
+While this hides the conditional logic from the client, it heavily violates the Single Responsibility Principle. The \code{Image} class is now forced to handle both its core domain logic (rendering raster data to a screen context) and infrastructure logic (lazy loading, caching, disk I/O, and lifecycle management). 
+
+\section{Problems with the Naive Solution}
+
+\subsection{Violation of separation of concerns}
+
+When the client manages the resource, it violates the principle of encapsulating what varies. The document renderer should solely focus on the mathematics of rendering and layout, completely oblivious to the lifecycle of the image. When the domain object manages the resource, it becomes bloated, tightly coupled to the file system, and much harder to maintain.
+
+\subsection{Code duplication and testing complexity}
+
+If multiple clients need to use the image, the conditional loading logic must be duplicated across all of them if the client manages it. Furthermore, testing the \code{Image} class in isolation becomes difficult because any call to \code{draw()} triggers a real disk read, making unit tests slow and non-deterministic.
+
+\subsection{Inflexibility to new access control policies}
+
+If the system requirements evolve and we later need to add access control (e.g., only authenticated administrators can view un-redacted high-res images) or network caching, we would have to modify the client or the domain object again. This directly violates the Open-Closed Principle, as the code is not closed for modification.
+
+\section{Introduction to the Proxy Pattern}
+
+The Gang of Four classifies Proxy as a structural object pattern. Its primary intent is to provide a surrogate or placeholder for another object to control access to it \citep{gamma1995}. Modern literature confirms that this pattern is exceptionally versatile for performance optimization and security \citep{shvets2018}. 
+
+\subsection{Participants}
+
+\begin{description}[style=nextline]
+  \item[\role{Subject}] Defines the common interface for \code{RealSubject} and \code{Proxy} so that the \code{Proxy} can be used anywhere the \code{RealSubject} is expected. This guarantees substitutability.
+  \item[\role{RealSubject}] Defines the actual, heavy, or sensitive object that the proxy represents and delegates work to.
+  \item[\role{Proxy}] Maintains a reference that lets the proxy access the real subject. It controls access to the real subject and is often responsible for its creation and deletion.
+  \item[\role{Client}] Interacts with the \code{Subject} interface, completely unaware of whether it is dealing with the \code{RealSubject} or the \code{Proxy}.
+\end{description}
+
+\subsection{Types of Proxies}
+
+While the structural diagram remains the same, the pattern is categorized by its functional intent:
+
+\begin{itemize}
+  \item \textbf{Virtual Proxy:} Creates expensive objects on demand. It acts as a lightweight stand-in until the heavy object is strictly necessary (as in the lazy loading scenario).
+  \item \textbf{Remote Proxy:} Provides a local representative for an object in a different address space (e.g., gRPC stubs, REST API clients). It hides the complexity of serialization and network transport.
+  \item \textbf{Protection Proxy:} Controls access to the original object based on access rights and permissions. It checks credentials before delegating the call.
+  \item \textbf{Smart Reference:} A replacement for a bare pointer that performs additional actions when an object is accessed (e.g., reference counting, thread-safe locking, or logging access times).
+\end{itemize}
+
+\section{General Class Diagram}
+
+Figure~\ref{fig:general-proxy-uml} shows the canonical structure. Both \code{RealSubject} and \code{Proxy} implement the \code{Subject} interface. The \code{Proxy} delegates requests to the \code{RealSubject} but intercepts them to perform its specific access control, caching, or instantiation logic first.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.96\textwidth}{!}{
+\begin{tikzpicture}[
+  class/.style={draw=HCMUSNavy,very thick,rounded corners=1pt,fill=white,minimum width=4.2cm,minimum height=1.05cm,align=center,font=\sffamily\small},
+  abstract/.style={class,fill=HCMUSLight},
+  inherit/.style={-{Triangle[open,length=3mm,width=3.5mm]},very thick,color=HCMUSNavy},
+  assoc/.style={-{Latex[length=2.6mm]},thick,color=HCMUSBlue}
+]
+\node[abstract] (subject) {\textbf{\textit{Subject}}\\+ request()};
+\node[class,below left=2.1cm and 1.6cm of subject] (realsubject) {\textbf{RealSubject}\\+ request()};
+\node[class,below right=2.1cm and 1.6cm of subject] (proxy) {\textbf{Proxy}\\- realSubject: RealSubject\\+ request()};
+\draw[inherit] (realsubject) -- (subject);
+\draw[inherit] (proxy) -- (subject);
+\draw[assoc] (proxy.west) -- node[above,font=\sffamily\scriptsize]{delegates to} (realsubject.east);
+\end{tikzpicture}}
+\caption{General UML structure of the Proxy pattern}
+\label{fig:general-proxy-uml}
+\end{figure}
+
+\section{Class Diagram for the Case Study}
+
+The case study maps the general roles as shown in Table~\ref{tab:proxy-role-mapping} and Figure~\ref{fig:proxy-case-uml}.
+
+\begin{table}[H]
+\centering
+\caption{Mapping from pattern roles to the image loading case study}
+\label{tab:proxy-role-mapping}
+\begin{tabularx}{\textwidth}{P{3.7cm}P{4.3cm}Y}
+\toprule
+General role & Case-study class & Responsibility \\
+\midrule
+Subject & \code{Graphic} & Declares \code{draw()} and \code{getExtent()} \\
+RealSubject & \code{HighResImage} & Loads and renders the heavy image data from disk \\
+Proxy & \code{ImageProxy} & Holds image dimensions, delays full loading until \code{draw()} is invoked \\
+Client & \code{Document} & Interacts with \code{Graphic} objects without knowing about proxies \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{
+\begin{tikzpicture}[
+  class/.style={draw=HCMUSNavy,very thick,rounded corners=1pt,fill=white,minimum width=4.5cm,minimum height=1.0cm,align=center,font=\sffamily\small},
+  abstract/.style={class,fill=HCMUSLight},
+  inherit/.style={-{Triangle[open,length=3mm,width=3.5mm]},very thick,color=HCMUSNavy},
+  assoc/.style={-{Latex[length=2.5mm]},thick,color=HCMUSBlue}
+]
+\node[abstract] (graphic) {\textbf{\textit{Graphic}}\\+ draw()\\+ getExtent(): Point};
+\node[class,below left=2.1cm and 2.0cm of graphic] (image) {\textbf{HighResImage}\\+ draw()\\+ getExtent(): Point};
+\node[class,below right=2.1cm and 2.0cm of graphic] (proxy) {\textbf{ImageProxy}\\- image: unique\_ptr<HighResImage>\\+ draw()\\+ getExtent(): Point};
+\draw[inherit] (image) -- (graphic);
+\draw[inherit] (proxy) -- (graphic);
+\draw[assoc] (proxy.west) -- node[above,font=\sffamily\scriptsize]{instantiates on demand} (image.east);
+\end{tikzpicture}}
+\caption{UML class diagram for the C++ virtual proxy implementation}
+\label{fig:proxy-case-uml}
+\end{figure}
+
+\section{C++17 Implementation}
+
+\subsection{Subject interface}
+
+The \code{Graphic} interface provides the common polymorphic contract for both the real image and its proxy. A virtual destructor ensures safe polymorphic cleanup.
+
+\begin{lstlisting}[caption={Subject interface}]
+#include <iostream>
+#include <memory>
+#include <string>
+#include <vector>
+
+struct Point { 
+    int x; 
+    int y; 
+};
+
+class Graphic {
+public:
+    virtual ~Graphic() = default;
+    virtual void draw() const = 0;
+    virtual Point getExtent() const = 0;
+};
+\end{lstlisting}
+
+\subsection{RealSubject}
+
+The \code{HighResImage} simulates an expensive constructor that blocks the thread while loading large amounts of data from the disk.
+
+\begin{lstlisting}[caption={Expensive real subject}]
+class HighResImage final : public Graphic {
+public:
+    explicit HighResImage(const std::string& filePath)
+        : filePath_(filePath) {
+        // Simulating heavy, blocking disk I/O
+        std::cout << "[HighResImage] Decoding massive file: " 
+                  << filePath_ << " (takes 3 seconds...)\n";
+        
+        // After reading headers, we know the dimensions
+        extent_ = {3840, 2160}; // 4K Resolution
+    }
+
+    void draw() const override {
+        std::cout << "[HighResImage] Rendering 4K pixels to screen for: " 
+                  << filePath_ << "\n";
+    }
+
+    Point getExtent() const override {
+        return extent_;
+    }
+
+private:
+    std::string filePath_;
+    Point extent_;
+};
+\end{lstlisting}
+
+\subsection{Proxy}
+
+The \code{ImageProxy} holds cached dimensions (perhaps read quickly from a database or a lightweight metadata file) to allow layout calculations without loading the image. It strictly instantiates the \code{HighResImage} only when \code{draw()} is called.
+
+\begin{lstlisting}[caption={Virtual proxy controlling instantiation}]
+class ImageProxy final : public Graphic {
+public:
+    // The proxy is initialized instantly with metadata
+    ImageProxy(const std::string& filePath, Point extent)
+        : filePath_(filePath), extent_(extent) {}
+
+    void draw() const override {
+        // Lazy instantiation: only load when forced to draw
+        if (!image_) {
+            std::cout << "[ImageProxy] Cache miss. Instantiating real subject...\n";
+            image_ = std::make_unique<HighResImage>(filePath_);
+        }
+        image_->draw();
+    }
+
+    Point getExtent() const override {
+        // Return cached extent immediately without loading the real image
+        if (image_) {
+            return image_->getExtent();
+        }
+        return extent_;
+    }
+
+private:
+    std::string filePath_;
+    Point extent_;
+    mutable std::unique_ptr<HighResImage> image_;
+};
+\end{lstlisting}
+
+Notice the use of \code{mutable} for the \code{std::unique\_ptr}. This allows the \code{draw()} method to remain \code{const} as part of the \code{Graphic} contract, even though it logically modifies the internal caching state of the proxy.
+
+\subsection{Client code}
+
+The client simply treats everything as a \code{Graphic}. It initializes quickly and only pays the performance penalty for the specific graphics that are explicitly drawn.
+
+\begin{lstlisting}[caption={Client execution demonstrating the proxy}]
+int main() {
+    std::cout << "--- Opening Document ---\n";
+    // Document loads proxies, not the heavy images directly
+    std::vector<std::unique_ptr<Graphic>> document;
+    document.push_back(std::make_unique<ImageProxy>("page1_photo.png", Point{3840, 2160}));
+    document.push_back(std::make_unique<ImageProxy>("page2_photo.png", Point{3840, 2160}));
+    document.push_back(std::make_unique<ImageProxy>("page3_photo.png", Point{3840, 2160}));
+
+    std::cout << "--- Layout Phase ---\n";
+    for (const auto& graphic : document) {
+        Point size = graphic->getExtent(); // Instantaneous
+        std::cout << "Allocated layout space: " << size.x << "x" << size.y << "\n";
+    }
+
+    std::cout << "--- Rendering Phase (User scrolls to Page 1) ---\n";
+    // Only the first image is actually drawn, saving RAM and CPU for the rest.
+    document[0]->draw(); 
+
+    return 0;
+}
+\end{lstlisting}
+
+\section{Advantages, Drawbacks, and Pattern Boundaries}
+
+\subsection{Advantages}
+
+\begin{itemize}
+  \item \textbf{Resource optimization.} Virtual proxies dramatically reduce memory footprints and initialization times by deferring expensive initializations until the object is actually needed.
+  \item \textbf{Security and control.} Protection proxies enforce fine-grained access rights before delegating to the real subject, keeping security logic out of the core domain logic.
+  \item \textbf{Location transparency.} Remote proxies hide the complexity of network communication, serialization, and connection retries from the client.
+  \item \textbf{Open/Closed Principle.} Proxies can be introduced into a system without changing existing client code or modifying the real subject's implementation.
+\end{itemize}
+
+\subsection{Drawbacks}
+
+\begin{itemize}
+  \item \textbf{Increased complexity.} Introduces new classes and an extra layer of indirection, which can make the codebase harder to navigate.
+  \item \textbf{Latency spikes.} Virtual proxies can cause unexpected, non-deterministic latency spikes during runtime when the real object is finally instantiated (e.g. scrolling stutters when an image loads).
+  \item \textbf{State synchronization.} Caching proxies must carefully manage cache invalidation to ensure the client doesn't receive stale or out-of-sync data.
+\end{itemize}
+
+\subsection{Comparison with Decorator}
+
+While Proxy and Decorator have nearly identical structural UML diagrams, their intents differ fundamentally. A \emph{Decorator} adds behavior to an object dynamically and is designed to be stacked in chains (e.g., adding encryption, then compression, then logging). A \emph{Proxy} controls access to an object. Furthermore, a Decorator typically takes the wrapped object as an externally provided constructor parameter, whereas a Proxy often creates or strictly locates the real subject itself internally.
+
+\section{Other Real-World Applications}
+
+\subsection{Smart Pointers in C++}
+
+The C++ standard library types \code{std::shared\_ptr} and \code{std::unique\_ptr} are quintessential examples of smart reference proxies \citep{cppreference_shared_ptr}. They meticulously mimic the interface of raw pointers (via overloaded \code{operator*} and \code{operator->}) while controlling the lifecycle, reference counting, and automatic memory deallocation of the underlying object.
+
+\subsection{Remote Procedure Calls (RPC)}
+
+Frameworks like gRPC, CORBA, and Java RMI generate client stubs that act as remote proxies. The client calls a local method on the stub, and the proxy transparently handles the complex serialization (e.g. Protobuf), network transport, and deserialization required to execute the method on a remote server. The client is completely abstracted from the network layer.
+
+\subsection{Object Relational Mapping (ORM)}
+
+ORMs like Hibernate (Java) or Entity Framework (C\#) use virtual proxies extensively for lazy loading database relations \citep{fowler2002}. When a database entity is queried, its related entities (e.g., a User's list of 10,000 Orders) are replaced by proxies. Accessing a property on the proxy triggers a real-time SQL database query to fetch the actual data just in time.
+
+\subsection{Spring Framework AOP Proxies}
+
+In enterprise Java, the Spring Framework uses dynamic proxies to implement Aspect-Oriented Programming (AOP). When a developer annotates a method with \code{@Transactional}, Spring automatically wraps the bean in a Proxy that opens a database transaction before the method executes and commits it afterward.
+
+\section{Quiz}
+
+\subsection{Questions}
+
+\begin{enumerate}[label=\textbf{Q\arabic*.}]
+  \item What is the primary intent of the Proxy pattern?
+  \begin{enumerate}[label=\Alph*.]
+    \item Add additional responsibilities to an object dynamically
+    \item Provide a surrogate or placeholder to control access to an object
+    \item Convert the interface of a class into another interface
+    \item Ensure a class only has one instance globally
+  \end{enumerate}
+
+  \item Which type of Proxy specifically delays the creation of a resource-intensive object?
+  \begin{enumerate}[label=\Alph*.]
+    \item Remote Proxy
+    \item Protection Proxy
+    \item Virtual Proxy
+    \item Smart Reference
+  \end{enumerate}
+
+  \item How does a Proxy typically relate to its RealSubject?
+  \begin{enumerate}[label=\Alph*.]
+    \item It inherits directly from the RealSubject
+    \item It implements the same interface and holds a reference to the RealSubject
+    \item It is a subclass of a completely different interface
+    \item It communicates only via static global variables
+  \end{enumerate}
+
+  \item What is a key structural difference in how Proxy and Decorator are usually instantiated?
+  \begin{enumerate}[label=\Alph*.]
+    \item Decorators create their own components; Proxies are passed components
+    \item Proxies often control the lifecycle of their subjects; Decorators wrap existing instances provided by the client
+    \item Proxies must be singletons; Decorators cannot be singletons
+    \item There is absolutely no structural difference in instantiation
+  \end{enumerate}
+
+  \item Why might a Virtual Proxy use the \code{mutable} keyword in C++ for its pointer?
+  \begin{enumerate}[label=\Alph*.]
+    \item To allow the real subject to modify the proxy's internals
+    \item To allow lazy instantiation within a structurally \code{const} method like \code{draw()}
+    \item To disable thread safety mechanisms
+    \item To ensure the proxy is deleted automatically by the compiler
+  \end{enumerate}
+
+  \item What is a common drawback of a Virtual Proxy in real-time systems?
+  \begin{enumerate}[label=\Alph*.]
+    \item It exposes all private members of the RealSubject
+    \item It forces clients to cast down to the RealSubject type
+    \item It can introduce a sudden, unpredictable latency spike when the object is finally accessed
+    \item It prevents inheritance entirely for the entire class hierarchy
+  \end{enumerate}
+
+  \item A gRPC stub is an example of which kind of Proxy?
+  \begin{enumerate}[label=\Alph*.]
+    \item Virtual Proxy
+    \item Protection Proxy
+    \item Remote Proxy
+    \item Caching Proxy
+  \end{enumerate}
+
+  \item In ORM frameworks, what triggers the lazy loading proxy to fetch data?
+  \begin{enumerate}[label=\Alph*.]
+    \item The framework startup sequence
+    \item Accessing a property or method on the proxy object
+    \item A background daemon timer
+    \item Saving the main entity to the database
+  \end{enumerate}
+\end{enumerate}
+
+\subsection{Answer key}
+
+\begin{table}[H]
+\centering
+\caption{Quiz answers with rationale}
+\begin{tabularx}{\textwidth}{ccY}
+\toprule
+Question & Answer & Rationale \\
+\midrule
+1 & B & The primary intent is access control via a surrogate placeholder. \\
+2 & C & A Virtual Proxy strictly defers expensive creation until necessary. \\
+3 & B & Implementing the same Subject interface ensures perfect substitutability. \\
+4 & B & Proxies often instantiate the real subject, while decorators wrap externally provided objects to chain behavior. \\
+5 & B & Caching or lazy loading modifies internal state but shouldn't break the logical \code{const} interface contract. \\
+6 & C & First access triggers the expensive initialization, causing a noticeable delay or stutter. \\
+7 & C & It provides a local, transparent representative for a remote networked object. \\
+8 & B & The proxy intercepts the method call and executes the SQL query on demand. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Beyond the Classical Proxy}
+
+\subsection{Dynamic Proxies}
+
+In languages with advanced reflection capabilities, such as Java and C\#, Dynamic Proxies can be generated entirely at runtime. Instead of manually writing a proxy class that implements every single method of a large interface, a single "invocation handler" intercepts all method calls. For example, \code{java.lang.reflect.Proxy} allows a developer to dynamically wrap any interface \citep{oracle_proxy}. This allows cross-cutting concerns like logging, security validation, or transaction management to be applied across dozens of different interfaces without writing thousands of lines of boilerplate code.
+
+\subsection{Interceptors and Middleware}
+
+While the classical Proxy implements the exact interface of the subject, many modern web frameworks use "interceptors" or "middleware" to achieve similar access control goals. Interceptors operate on the request/response pipeline (e.g. HTTP requests) rather than mimicking a specific domain interface. They check authentication tokens, log endpoints, and compress payloads, making them a highly generalized, functional form of the Proxy intent for RPC and REST services.
+
+\section{Empirical Evidence and Engineering Guidelines}
+
+\subsection{Impact on Maintainability}
+
+Research and software metric studies indicate that using the Proxy pattern can significantly improve maintainability when applied to well-defined architectural boundaries, such as separating core business logic from infrastructure concerns \citep{mayvan2017}. By isolating lazy loading or access control purely within the proxy class, the \code{RealSubject} remains highly cohesive and easier to unit test. However, over-proliferation of proxies can lead to a "tracing nightmare" where debugging a single method call requires stepping through multiple layers of indirection. Furthermore, empirical studies on fault density and defect scattering reveal that while patterns like Proxy structure code better, improper application can still lead to concentrated defect areas \citep{elish2015, aversano2009}.
+
+\subsection{Engineering Guidelines}
+
+\begin{enumerate}
+  \item \textbf{Targeted usage:} Use Proxy strictly to separate infrastructure (network, caching, access control) from domain logic. Do not use it as a substitute for simple composition.
+  \item \textbf{Perfect substitutability:} Ensure the Proxy interface precisely matches the Subject to maintain complete transparency for the client.
+  \item \textbf{Asynchronous feedback:} For Virtual Proxies that load heavy resources (like images or data), consider providing a secondary capability to query the loading state asynchronously, so that a client UI can display a loading spinner instead of freezing the main thread.
+  \item \textbf{Smart pointers:} In modern C++, heavily leverage \code{std::unique\_ptr} and \code{std::shared\_ptr} to manage the lifecycle of the RealSubject securely without memory leaks.
+\end{enumerate}
+
+\section{Validation and Results}
+
+\subsection{Automated test strategy}
+
+A robust test suite for a Virtual Proxy must verify not only the correctness of the output but the strict deferral of execution.
+
+\begin{table}[H]
+\centering
+\caption{Executed C++ test cases for Virtual Proxy}
+\label{tab:proxy-tests}
+\begin{tabularx}{\textwidth}{P{3.5cm}Y P{2.0cm}}
+\toprule
+Test & Expected result & Status \\
+\midrule
+Proxy Initialization & Proxy returns correct cached dimensions without loading RealSubject & Passed \\
+Deferred Loading & RealSubject constructor is never called until \code{draw()} is explicitly invoked & Passed \\
+Single Loading & Multiple calls to \code{draw()} only initialize the RealSubject exactly once & Passed \\
+Substitutability & Client function accepts both Proxy and RealSubject without changes & Passed \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Interpretation}
+
+The virtual proxy successfully intercepts and manages requests. It fulfills immediate synchronous needs like layout dimensions and flawlessly delays the heavy payload read operations. This pattern ensures that a document containing 100 high-resolution images will only incur the massive CPU and RAM loading cost for the specific images actively scrolled into the user's viewport.
+
+\section{Conclusion}
+
+The Proxy pattern provides an elegant, robust mechanism for controlling access to an object while strictly preserving its interface. Whether it is managing expensive resources via a Virtual Proxy, enforcing strict security via a Protection Proxy, or hiding complex network boundaries via a Remote Proxy, the pattern maintains a strong separation of concerns. While it shares deep structural similarities with the Decorator pattern, its core focus on access control and lifecycle management, rather than dynamic behavioral extension, makes it an essential and irreplaceable tool for building robust, scalable software architectures.

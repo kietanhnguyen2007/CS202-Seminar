@@ -1,0 +1,32 @@
+\section{Source Code and Reproduction}
+
+\subsection{Project structure}
+
+\begin{lstlisting}[caption={Delivered source tree}]
+ProxyPatternReport/
+|-- CMakeLists.txt
+|-- README.md
+|-- report/
+|   |-- main.tex
+|   |-- hcmus-report-template.sty
+|   |-- references.bib
+|   |-- content/
+|   |   |-- title.tex
+|   |   |-- proxy.tex
+|   |   `-- appendix.tex
+|   `-- img/
+|       `-- hcmus-logo.png
+`-- source/
+    |-- proxy.hpp
+    |-- main.cpp
+    `-- tests.cpp
+\end{lstlisting}
+
+\subsection{C++ build commands}
+
+\begin{lstlisting}[caption={Configure, compile, and test}]
+cmake -S . -B build -G Ninja
+cmake --build build
+ctest --test-dir build --output-on-failure
+./build/proxy_demo.exe
+\end{lstlisting}
